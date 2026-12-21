@@ -5,6 +5,7 @@
   const LS_TPL = 'deckTracker.templates.v1';
   const LS_SESSION = 'deckTracker.session.v1';
   const LS_CAM = 'deckTracker.camera.v1';
+  const LS_FLASH = 'deckTracker.flash.v1';
   const $ = (s) => document.querySelector(s);
   const el = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
@@ -529,6 +530,7 @@
       g.style.height = (this.rect.h / vh) * 100 + '%';
       msg.textContent = '';
       if (await this.fillCameraList()) return; // switched to the iPhone
+      await this.setFlash(localStorage.getItem(LS_FLASH) !== 'off');
       requestAnimationFrame(() => this.loop());
     },
 
@@ -552,6 +554,33 @@
         this.startCamera(sel.value);
       };
       return false;
+    },
+
+    // Turns the phone's light (flash LED) on or off while the camera runs.
+    // Phones without a controllable light, and computers, just hide the button.
+    async setFlash(on) {
+      const btn = $('#scan-flash');
+      const track = this.stream && this.stream.getVideoTracks()[0];
+      if (!track) return;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: on }] });
+        // Browsers quietly ignore a light they can't control, so check the
+        // camera says it has one.
+        const s = track.getSettings ? track.getSettings() : {};
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (!('torch' in caps) && !('torch' in s)) throw new Error('no torch');
+        if (on && s.torch === false) throw new Error('torch refused');
+        this.flashOn = on;
+        btn.hidden = false;
+        btn.textContent = on ? '⚡ Flash on' : '⚡ Flash off';
+        btn.classList.toggle('on', on);
+      } catch (e) {
+        this.flashOn = false;
+        btn.hidden = true;
+      }
+      // The picture brightens or darkens; don't treat that as a new card.
+      this.prev = null;
+      this.still = 0;
     },
 
     stopCamera() {
@@ -754,6 +783,11 @@
 
   $('#scan-close').addEventListener('click', () => Scanner.close());
   $('#scan-capture').addEventListener('click', () => Scanner.capture(false));
+  $('#scan-flash').addEventListener('click', () => {
+    const on = !Scanner.flashOn;
+    localStorage.setItem(LS_FLASH, on ? 'on' : 'off');
+    Scanner.setFlash(on);
+  });
   $('#scan-undo').addEventListener('click', () => Scanner.undo());
   $('#scan-done').addEventListener('click', () => Scanner.done());
   document.addEventListener('keydown', (e) => {
