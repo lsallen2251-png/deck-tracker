@@ -1,9 +1,9 @@
 /* Keeps Deck Tracker working with no Wi-Fi or service.
    Online: files are fetched fresh (so updates arrive) and saved.
    Offline or very slow signal: the saved copy is used. */
-const CACHE = 'deck-tracker-v3';
+const CACHE = 'deck-tracker-v5';
 const FILES = [
-  './', 'index.html', 'styles.css', 'cards.js', 'engine.js', 'vision.js', 'app.js',
+  './', 'index.html', 'styles.css', 'cards.js', 'engine.js', 'vision.js', 'splay.js', 'app.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
 ];
 

@@ -226,11 +226,61 @@
   function scoreOne(q, t) {
     let best = -2;
     for (const v of q.views) {
-      const s = 0.55 * corr(v.c, t.c) + 0.45 * corr(v.w, t.w);
+      // Cards learned from a splay photo only have their corner strip.
+      const s = t.w ? 0.55 * corr(v.c, t.c) + 0.45 * corr(v.w, t.w) : subCorr(v.c, t.c, t.m || COW);
       if (s > best) best = s;
     }
     return best - 0.8 * Math.abs(q.r - t.r);
   }
+
+  // Correlation using only the first m columns of two corner grids (the part
+  // of a card's corner that shows in a splay).
+  function subCorr(a, b, m) {
+    let n = 0, sa = 0, sb = 0;
+    for (let r = 0; r < COH; r++) for (let c = 0; c < m; c++) {
+      const i = r * COW + c;
+      sa += a[i];
+      sb += b[i];
+      n++;
+    }
+    if (!n) return 0;
+    const ma = sa / n, mb = sb / n;
+    let cov = 0, va = 0, vb = 0;
+    for (let r = 0; r < COH; r++) for (let c = 0; c < m; c++) {
+      const i = r * COW + c;
+      const x = a[i] - ma, y = b[i] - mb;
+      cov += x * y;
+      va += x * x;
+      vb += y * y;
+    }
+    return va && vb ? cov / Math.sqrt(va * vb) : 0;
+  }
+
+  // A small JPEG picture of the card in the box, for keeping on the phone.
+  const snap = document.createElement('canvas');
+  snap.width = 240;
+  snap.height = 336;
+  function snapshot(source, rect) {
+    const r = findCard(source, rect) || rect;
+    const x = snap.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, snap.width, snap.height);
+    x.drawImage(source, r.x, r.y, r.w, r.h, 0, 0, snap.width, snap.height);
+    return snap.toDataURL('image/jpeg', 0.8);
+  }
+
+  // ---- helpers for reading a splay photo (splay.js) ----
+  // Card cut out of a photo exactly as given (no edge finding).
+  function grabRaw(source, rect) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(source, rect.x, rect.y, rect.w, rect.h, 0, 0, W, H);
+    return fromRGBA(ctx.getImageData(0, 0, W, H).data);
+  }
+  // Corner grid, nudged by dx/dy (card pixels).
+  const cornerRaw = (img, dx, dy) => pool(img.gray, CX + dx, CY + dy, CW, CH, COW, COH);
+  // How many corner columns are uncovered when visW (card pixels, of 100) of the card shows.
+  const visibleCols = (visW, dx = 0) => Math.max(0, Math.min(COW, Math.floor((visW - 1.5 - (CX + dx)) / (CW / COW))));
+  const cornerRedness = (img, visW) => redness(img, CX, CY, Math.max(4, Math.min(CW, Math.floor(visW) - CX - 2)), CH);
 
   // Best score for every card id (0..51); -2 for cards never taught.
   function scoreAll(q, templates) {
@@ -276,14 +326,14 @@
 
   function saveTemplates(key, templates) {
     const out = {};
-    for (const id in templates) out[id] = templates[id].map((t) => ({ c: b64(t.c), w: b64(t.w), r: +t.r.toFixed(3) }));
+    for (const id in templates) out[id] = templates[id].map((t) => ({ c: b64(t.c), w: t.w ? b64(t.w) : null, r: +t.r.toFixed(3), m: t.m || undefined }));
     localStorage.setItem(key, JSON.stringify(out));
   }
   function loadTemplates(key) {
     try {
       const raw = JSON.parse(localStorage.getItem(key) || '{}');
       const out = {};
-      for (const id in raw) out[id] = raw[id].map((t) => ({ c: unb64(t.c), w: unb64(t.w), r: t.r }));
+      for (const id in raw) out[id] = raw[id].map((t) => ({ c: unb64(t.c), w: t.w ? unb64(t.w) : null, r: t.r, m: t.m }));
       return out;
     } catch (e) {
       return {};
@@ -293,5 +343,6 @@
   root.Vision = {
     W, H, guideRect, grab, fromRGBA, makeTemplates, makeQuery, scoreAll,
     tiny, diff, looksLikeCard, saveTemplates, loadTemplates,
+    grabRaw, cornerRaw, visibleCols, cornerRedness, subCorr, quant, COW, COH, snapshot,
   };
 })(window);

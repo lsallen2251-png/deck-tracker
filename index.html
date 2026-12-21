@@ -40,13 +40,34 @@
         <button id="teach-start" class="primary">Start teaching</button>
         <button id="teach-reset">Forget this deck</button>
       </div>
+      <div class="splay-box">
+        <h3>🖼️ Your card pictures</h3>
+        <p id="pics-status"></p>
+        <div id="pics-grid" class="pics-grid"></div>
+        <div class="row">
+          <button id="pics-photos">Send pictures (AirDrop / Photos)</button>
+          <button id="backup-save">Save backup file</button>
+          <button id="backup-load">Load backup file</button>
+        </div>
+        <input type="file" id="backup-file" accept=".json,application/json" hidden>
+      </div>
+      <div class="splay-box">
+        <h3>📷 Quicker: teach from one splay photo</h3>
+        <p>With the deck in new deck order, spread it face up and take one photo. That's faster than 52 cards, though a little less accurate. It gets better each time you confirm a splay. Then the starting order is set as well.</p>
+        <button id="splay-teach">Teach from a splay photo</button>
+      </div>
     </section>
 
     <section id="tab-deck" class="tab">
       <h2>Starting order</h2>
       <p>Already set if you just did step 1. Only change it if your deck starts in a different order. Position 1 is the top card with the deck face down. To scan, take cards off the top one at a time, show each to the camera, then put it on the bottom of the deck.</p>
+      <div class="splay-box">
+        <h3>📷 Read the order from one splay photo</h3>
+        <p class="splay-howto">Lay the deck <b>face up</b> on a dark table and spread it <b>left to right</b> in one line so every card's top-left corner shows. Hold the phone sideways right above it, fit the whole spread in the picture, and take one photo.</p>
+        <button id="splay-start" class="primary">Take a splay photo</button>
+      </div>
       <div class="row">
-        <button id="scan-start" class="primary">Scan with camera</button>
+        <button id="scan-start">Scan card by card</button>
         <button id="use-ndo">Use new deck order</button>
         <button id="reverse">Reverse order</button>
       </div>
@@ -95,7 +116,10 @@
       <div class="verify">
         <h3>Check it against the real deck</h3>
         <p>Scan the deck as it is now, the same way as the starting order. The app shows how many cards landed inside their predicted range.</p>
-        <button id="verify-start">Scan the shuffled deck</button>
+        <div class="row">
+          <button id="splay-verify" class="primary">📷 Check with a splay photo</button>
+          <button id="verify-start">Scan card by card</button>
+        </div>
         <div id="verify-out"></div>
       </div>
     </section>
@@ -128,6 +152,27 @@
     </div>
   </div>
 
+  <input type="file" id="splay-file" accept="image/*" capture="environment" hidden>
+  <div id="splay-view" class="overlay" hidden>
+    <div class="scanner-box">
+      <div class="scanner-head">
+        <strong id="splay-title">Splay photo</strong>
+        <button id="splay-close">Cancel</button>
+      </div>
+      <p id="splay-status" class="status"></p>
+      <div class="splay-pic"><canvas id="splay-canvas"></canvas></div>
+      <p class="hint" id="splay-hint"></p>
+      <div id="splay-chips" class="chips"></div>
+      <div class="row end">
+        <span class="row" style="margin:0">
+          <button id="splay-retake">Retake photo</button>
+          <button id="splay-flip">Reverse order</button>
+        </span>
+        <button id="splay-use" class="primary">Use this</button>
+      </div>
+    </div>
+  </div>
+
   <div id="picker" class="overlay" hidden>
     <div class="picker-box">
       <p><strong>Which card is this really?</strong></p>
@@ -139,6 +184,7 @@
   <script src="cards.js"></script>
   <script src="engine.js"></script>
   <script src="vision.js"></script>
+  <script src="splay.js"></script>
   <script src="app.js"></script>
   <script>
     // Save the app on this phone so it opens with no Wi-Fi or service.

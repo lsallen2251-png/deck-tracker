@@ -6,6 +6,7 @@
   const LS_SESSION = 'deckTracker.session.v1';
   const LS_CAM = 'deckTracker.camera.v1';
   const LS_FLASH = 'deckTracker.flash.v1';
+  const LS_PICS = 'deckTracker.pictures.v1';
   const $ = (s) => document.querySelector(s);
   const el = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
@@ -31,6 +32,18 @@
   };
   let stepSeq = 1;
 
+  // A picture of every card you scan, kept on this phone.
+  let pics = {};
+  try { pics = JSON.parse(localStorage.getItem(LS_PICS) || '{}'); } catch (e) { pics = {}; }
+  function savePics() {
+    try {
+      localStorage.setItem(LS_PICS, JSON.stringify(pics));
+      return true;
+    } catch (e) {
+      return false; // phone storage full: the card itself is still learned
+    }
+  }
+
   try {
     const s = JSON.parse(localStorage.getItem(LS_SESSION) || 'null');
     if (s && Array.isArray(s.start) && checkDeck(s.start).length === 0) state.start = s.start;
@@ -52,6 +65,7 @@
 
   // ---------- teach ----------
   function renderTeach() {
+    renderPics();
     const n = taughtCount();
     $('#teach-status').textContent =
       n === 52 ? 'Done: all 52 cards learned. You never need to do this again for this deck.' :
@@ -69,7 +83,77 @@
     if (!confirm('Forget the taught cards for this deck?')) return;
     state.templates = {};
     localStorage.removeItem(LS_TPL);
+    pics = {};
+    localStorage.removeItem(LS_PICS);
     renderTeach();
+  });
+
+  // ---------- saved card pictures and backup ----------
+  const picIds = () => NEW_DECK_ORDER.filter((id) => pics[id]);
+  function renderPics() {
+    const ids = picIds();
+    const box = $('#pics-grid');
+    box.replaceChildren(...ids.map((id) => el('figure', { class: 'pic' }, el('img', { src: pics[id], alt: CARDS[id].label }), el('figcaption', {}, cardSpan(id)))));
+    $('#pics-status').textContent = ids.length
+      ? `${ids.length} card picture${ids.length === 1 ? '' : 's'} saved on this phone.`
+      : 'No card pictures yet. They\u2019re saved as you scan from now on.';
+    $('#pics-photos').disabled = !ids.length;
+  }
+  function dataUrlToFile(url, name) {
+    const [head, b64] = url.split(',');
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new File([u8], name, { type: head.match(/:(.*?);/)[1] });
+  }
+  const fileName = (id) => CARDS[id].label.replace('\u2660', 'S').replace('\u2665', 'H').replace('\u2666', 'D').replace('\u2663', 'C') + '.jpg';
+  function download(blob, name) {
+    const a = el('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  // On iPhone the share sheet has "Save N Images", which puts them in Photos.
+  $('#pics-photos').addEventListener('click', async () => {
+    const files = picIds().map((id) => dataUrlToFile(pics[id], fileName(id)));
+    if (navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files }); } catch (e) { /* closed the share sheet */ }
+      return;
+    }
+    files.forEach((f, i) => setTimeout(() => download(f, f.name), i * 150));
+  });
+  // Everything for this deck in one file: what the camera learned, the pictures and the starting order.
+  $('#backup-save').addEventListener('click', async () => {
+    const data = {
+      app: 'deck-tracker', version: 1, saved: new Date().toISOString(),
+      templates: JSON.parse(localStorage.getItem(LS_TPL) || '{}'),
+      pictures: pics, start: state.start,
+    };
+    const file = new File([JSON.stringify(data)], 'deck-tracker-backup.json', { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    download(file, file.name);
+  });
+  $('#backup-load').addEventListener('click', () => $('#backup-file').click());
+  $('#backup-file').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data.app !== 'deck-tracker' || !data.templates) throw new Error('not a backup');
+      if (taughtCount() && !confirm('Replace the deck saved on this phone with the one in this backup?')) return;
+      localStorage.setItem(LS_TPL, JSON.stringify(data.templates));
+      state.templates = Vision.loadTemplates(LS_TPL);
+      pics = data.pictures || {};
+      savePics();
+      if (Array.isArray(data.start) && checkDeck(data.start).length === 0) setStart(data.start);
+      renderTeach();
+      alert(`Loaded: ${taughtCount()} of 52 cards learned, ${picIds().length} pictures.`);
+    } catch (e) {
+      alert('That file isn\u2019t a Deck Tracker backup.');
+    }
   });
 
   // ---------- starting order ----------
@@ -480,6 +564,8 @@
           if (!confirm('Teach the whole deck again from the start? This replaces what the camera learned.')) return;
           state.templates = {};
           Vision.saveTemplates(LS_TPL, state.templates);
+          pics = {};
+          savePics();
         }
         // Pick up where you left off: only cards not taught yet, in new deck order.
         this.teachQueue = NEW_DECK_ORDER.filter((id) => !(state.templates[id] && state.templates[id].length));
@@ -675,6 +761,7 @@
         // Save each card right away, so stopping partway loses nothing.
         state.templates[id] = tpl.slice();
         Vision.saveTemplates(LS_TPL, state.templates);
+        try { pics[id] = Vision.snapshot(video, this.rect); savePics(); } catch (e) { /* picture is optional */ }
       } else {
         const query = Vision.makeQuery(img);
         const scores = Vision.scoreAll(query, state.templates);
@@ -730,6 +817,8 @@
       if (this.mode === 'teach') {
         delete state.templates[last.id];
         Vision.saveTemplates(LS_TPL, state.templates);
+        delete pics[last.id];
+        savePics();
       }
       this.lastCapTiny = null;
       this.armed = true;
@@ -839,5 +928,129 @@
   showTab(taughtCount() === 52 ? (state.start ? 'shuffles' : 'deck') : 'teach');
 
   // For testing in the console.
-  window.DeckTracker = { state, Scanner };
+  // ---------- splay photo ----------
+  const SplayUI = {
+    mode: null, res: null, readings: null, ids: null,
+    pick(mode) {
+      if (mode !== 'teach' && taughtCount() < N) {
+        alert('Teach the app your deck first (step 1). Then one splay photo is enough.');
+        return;
+      }
+      this.mode = mode;
+      $('#splay-file').click();
+    },
+    async read(file) {
+      $('#splay-view').hidden = false;
+      $('#splay-title').textContent = this.mode === 'teach' ? 'Teach from a splay' : this.mode === 'start' ? 'Starting order from a splay' : 'Check from a splay';
+      $('#splay-status').textContent = 'Reading the photo\u2026';
+      $('#splay-status').className = 'status';
+      $('#splay-chips').replaceChildren();
+      $('#splay-use').disabled = true;
+      await new Promise((r) => setTimeout(r, 30));
+      try {
+        const img = await Splay.loadFile(file);
+        this.res = Splay.analyze(img, N);
+        this.readings = this.res.strips.map((st) => Splay.stripReading(this.res.canvas, st));
+        this.solve(false);
+      } catch (e) {
+        this.res = null;
+        $('#splay-status').textContent = e.message;
+        $('#splay-status').className = 'status warn';
+      }
+    },
+    solve(reversed) {
+      const rd = reversed ? this.readings.slice().reverse() : this.readings;
+      this.reversed = reversed;
+      if (this.mode === 'teach') {
+        this.ids = NEW_DECK_ORDER.slice();
+        this.sure = this.ids.map(() => true);
+      } else {
+        const scores = rd.map((r) => Splay.scoreStrip(r, state.templates));
+        this.ids = Engine.assign(scores.map((sc) => Array.from(sc, (v) => -v)));
+        this.sure = this.ids.map((id, i) => {
+          const sc = scores[i];
+          let other = -2;
+          for (let j = 0; j < N; j++) if (j !== id && sc[j] > other) other = sc[j];
+          return sc[id] - other > 0.015;
+        });
+      }
+      this.draw();
+    },
+    draw() {
+      const { canvas, strips } = this.res;
+      const out = $('#splay-canvas');
+      const k = 240 / canvas.height;
+      out.width = Math.round(canvas.width * k);
+      out.height = 240;
+      const x = out.getContext('2d');
+      x.drawImage(canvas, 0, 0, out.width, out.height);
+      const order = this.reversed ? strips.slice().reverse() : strips;
+      x.lineWidth = 2;
+      x.font = 'bold 12px system-ui';
+      order.forEach((st, i) => {
+        x.strokeStyle = this.sure[i] ? '#2ecc71' : '#f39c12';
+        x.strokeRect(st.x * k, st.y * k, Math.max(4, st.vis * st.w * k), st.h * k);
+        x.fillStyle = '#000a';
+        x.fillRect(st.x * k, st.y * k + st.h * k - 16, 26, 16);
+        x.fillStyle = '#fff';
+        x.fillText(CARDS[this.ids[i]].label, st.x * k + 2, st.y * k + st.h * k - 4);
+      });
+      const unsure = this.sure.filter((v) => !v).length;
+      $('#splay-status').textContent = this.mode === 'teach'
+        ? 'Found 52 cards. They\u2019ll be learned as new deck order (A\u2660 first). Check the boxes line up with the cards.'
+        : unsure ? `Read all 52. ${unsure} are less certain (orange): tap one below to fix it.` : 'Read all 52 cards.';
+      $('#splay-status').className = 'status ' + (unsure ? 'warn' : 'good');
+      $('#splay-hint').textContent = 'Position 1 = the first card on the left = the top of the face-down deck. If it\u2019s backwards, tap Reverse order.';
+      $('#splay-chips').replaceChildren(...this.ids.map((id, i) =>
+        el('button', { class: 'chip' + (this.sure[i] ? '' : ' unsure'), onclick: async () => {
+          if (this.mode === 'teach') return;
+          const v = await pickCard(i + 1);
+          if (v == null) return;
+          const j = this.ids.indexOf(v);
+          if (j >= 0) this.ids[j] = this.ids[i];
+          this.ids[i] = v;
+          this.sure[i] = true;
+          this.draw();
+        } }, `${i + 1}. `, cardSpan(id))));
+      $('#splay-use').disabled = false;
+    },
+    use() {
+      const rd = this.reversed ? this.readings.slice().reverse() : this.readings;
+      const ids = this.ids.slice();
+      // Every confirmed splay teaches the corners a little more.
+      rd.forEach((r, i) => {
+        const t = Splay.stripTemplate(r);
+        if (t.m < 2) return;
+        const list = (state.templates[ids[i]] = state.templates[ids[i]] || []);
+        list.push(t);
+        if (list.length > 8) list.splice(2, list.length - 8);
+      });
+      Vision.saveTemplates(LS_TPL, state.templates);
+      $('#splay-view').hidden = true;
+      renderTeach();
+      if (this.mode === 'verify') {
+        state.verify = ids;
+        renderResults();
+      } else {
+        state.steps = [];
+        setStart(ids);
+        changedSteps();
+        if (this.mode === 'teach') { showTab('shuffles'); $('#shuffle-note').hidden = false; }
+      }
+    },
+  };
+  $('#splay-teach').addEventListener('click', () => SplayUI.pick('teach'));
+  $('#splay-start').addEventListener('click', () => SplayUI.pick('start'));
+  $('#splay-verify').addEventListener('click', () => SplayUI.pick('verify'));
+  $('#splay-file').addEventListener('change', (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = '';
+    if (f) SplayUI.read(f);
+  });
+  $('#splay-retake').addEventListener('click', () => $('#splay-file').click());
+  $('#splay-flip').addEventListener('click', () => SplayUI.res && SplayUI.solve(!SplayUI.reversed));
+  $('#splay-close').addEventListener('click', () => ($('#splay-view').hidden = true));
+  $('#splay-use').addEventListener('click', () => SplayUI.use());
+
+  window.DeckTracker = { state, Scanner, SplayUI };
 })();
