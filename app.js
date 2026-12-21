@@ -54,11 +54,12 @@
   function renderTeach() {
     const n = taughtCount();
     $('#teach-status').textContent =
-      n === 52 ? 'All 52 cards taught. The camera can read this deck.' :
-      n === 0 ? 'Not taught yet. You can still type the order in or use new deck order.' :
-      `${n} of 52 cards taught. Teach the rest to use the camera.`;
+      n === 52 ? 'Done: all 52 cards learned. You never need to do this again for this deck.' :
+      n === 0 ? 'Not scanned yet.' :
+      `${n} of 52 cards done. Tap Continue to pick up where you left off.`;
     $('#teach-status').className = 'status ' + (n === 52 ? 'good' : 'warn');
-    $('#teach-start').textContent = n ? 'Teach again' : 'Start teaching';
+    $('#teach-start').textContent = n === 52 ? 'Scan again from scratch' : n ? 'Continue' : 'Start';
+    $('#teach-start').className = n === 52 ? '' : 'primary';
     $('#scan-start').disabled = n < 52;
     $('#verify-start').disabled = n < 52 || !state.start;
     $('#scan-start').title = n < 52 ? 'Teach the camera your deck first (step 1)' : '';
@@ -474,13 +475,22 @@
     audio: null,
 
     async open(mode) {
+      if (mode === 'teach') {
+        if (taughtCount() === N) {
+          if (!confirm('Teach the whole deck again from the start? This replaces what the camera learned.')) return;
+          state.templates = {};
+          Vision.saveTemplates(LS_TPL, state.templates);
+        }
+        // Pick up where you left off: only cards not taught yet, in new deck order.
+        this.teachQueue = NEW_DECK_ORDER.filter((id) => !(state.templates[id] && state.templates[id].length));
+      }
       this.mode = mode;
       this.caps = [];
       this.prev = null;
       this.lastCapTiny = null;
       this.armed = true;
       this.still = 0;
-      $('#scan-title').textContent = { teach: 'Teach the camera', scan: 'Scan the starting order', verify: 'Scan the shuffled deck' }[mode];
+      $('#scan-title').textContent = { teach: 'Scan your deck', scan: 'Scan the starting order', verify: 'Scan the shuffled deck' }[mode];
       $('#scanner').hidden = false;
       this.render();
       await this.startCamera();
@@ -592,6 +602,7 @@
       this.stopCamera();
       this.mode = null;
       $('#scanner').hidden = true;
+      renderTeach();
     },
 
     loop() {
@@ -617,16 +628,16 @@
       if (this.isFull()) msg.textContent = 'All 52 done. Tap Done.';
       else if (!card) msg.textContent = 'Hold a card face-up inside the box';
       else if (!this.armed) msg.textContent = 'Got it. Next card.';
-      else msg.textContent = this.still >= 5 ? '' : 'Hold still…';
+      else msg.textContent = this.still >= 4 ? '' : 'Hold still…';
       const auto = $('#scan-auto').checked;
       const changed = !this.lastCapTiny || Vision.diff(t, this.lastCapTiny) > 4;
-      if (auto && card && this.armed && this.still >= 5 && changed && now - this.lastCap > 500 && !this.isFull()) {
+      if (auto && card && this.armed && this.still >= 4 && changed && now - this.lastCap > 350 && !this.isFull()) {
         this.capture(true, t);
       }
     },
 
     isFull() {
-      return this.caps.length >= N;
+      return this.caps.length >= (this.mode === 'teach' ? this.teachQueue.length : N);
     },
 
     beep(ok) {
@@ -658,8 +669,12 @@
       this.armed = false;
       this.lastCap = performance.now();
       if (this.mode === 'teach') {
-        const id = NEW_DECK_ORDER[this.caps.length];
-        this.caps.push({ id, tpl: Vision.makeTemplates(img) });
+        const id = this.teachQueue[this.caps.length];
+        const tpl = Vision.makeTemplates(img);
+        this.caps.push({ id, tpl });
+        // Save each card right away, so stopping partway loses nothing.
+        state.templates[id] = tpl.slice();
+        Vision.saveTemplates(LS_TPL, state.templates);
       } else {
         const query = Vision.makeQuery(img);
         const scores = Vision.scoreAll(query, state.templates);
@@ -710,7 +725,12 @@
     },
 
     undo() {
-      this.caps.pop();
+      const last = this.caps.pop();
+      if (!last) return;
+      if (this.mode === 'teach') {
+        delete state.templates[last.id];
+        Vision.saveTemplates(LS_TPL, state.templates);
+      }
       this.lastCapTiny = null;
       this.armed = true;
       if (this.mode !== 'teach') this.resolve();
@@ -722,10 +742,15 @@
       box.replaceChildren();
       const n = this.caps.length;
       if (this.mode === 'teach') {
+        const q = this.teachQueue;
+        const done = N - q.length + n;
         $('#scan-prompt').replaceChildren(
-          n < N ? el('span', {}, 'Show: ', cardSpan(NEW_DECK_ORDER[n], 'big'), ` (${n + 1} of 52)`) : 'All 52 cards captured.'
+          n < q.length ? el('span', {}, 'Show: ', cardSpan(q[n], 'big'), ` (${done + 1} of 52)`) : 'All 52 cards captured. Tap Done.'
         );
         this.caps.forEach((c) => box.append(el('span', { class: 'chip' }, cardSpan(c.id))));
+        $('#scan-done').disabled = n < q.length;
+        box.scrollTop = box.scrollHeight;
+        return;
       } else {
         const unsure = this.caps.filter((c) => !c.sure).length;
         $('#scan-prompt').replaceChildren(
@@ -750,13 +775,18 @@
 
     done() {
       if (this.mode === 'teach') {
-        const t = {};
-        this.caps.forEach((c) => (t[c.id] = c.tpl.slice()));
-        state.templates = t;
-        Vision.saveTemplates(LS_TPL, state.templates);
         this.close();
         renderTeach();
-        showTab('deck');
+        if (taughtCount() === N) {
+          // You went through the deck in new deck order, moving each card to
+          // the bottom, so it's back in that order: that's the starting order.
+          // No second scan needed.
+          state.steps = [];
+          setStart(NEW_DECK_ORDER);
+          changedSteps();
+          showTab('shuffles');
+          $('#shuffle-note').hidden = false;
+        }
         return;
       }
       // Learn from corrections so the same card reads better next time.

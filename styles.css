@@ -121,3 +121,5 @@ td.miss { color: var(--red); }
   .dist { display: none; }
 }
 #scan-flash.on { background: #ffd84a; border-color: #e0b400; color: #3a2c00; font-weight: 600; }
+.steps-howto { padding-left: 20px; line-height: 1.5; }
+.steps-howto li { margin-bottom: 6px; }

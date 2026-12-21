@@ -18,7 +18,7 @@
     <h1>Deck Tracker</h1>
     <p class="sub">Works offline. Nothing leaves this device.</p>
     <nav id="tabs">
-      <button data-tab="teach">1 · Teach</button>
+      <button data-tab="teach">1 · Scan deck</button>
       <button data-tab="deck">2 · Starting order</button>
       <button data-tab="shuffles">3 · Shuffles</button>
       <button data-tab="results">4 · Where is each card?</button>
@@ -27,9 +27,14 @@
 
   <main>
     <section id="tab-teach" class="tab">
-      <h2>Teach the camera your deck</h2>
-      <p>Do this once per deck. The app asks for each card by name. Hold that card face-up inside the box on screen, filling it, with the corner index at the top left. It takes the picture by itself when the card is steady and beeps.</p>
-      <p class="hint">Tip: if your deck is in new deck order, just flip through it: the app asks for cards in that order (A♠ to K♠, A♦ to K♦, K♣ to A♣, K♥ to A♥). Use the same lighting you'll scan in.</p>
+      <h2>Scan your deck once</h2>
+      <p>One pass through the deck does everything: it teaches the camera your cards <b>and</b> sets your starting order. You only ever do this once per deck.</p>
+      <ol class="steps-howto">
+        <li>Put the deck in new deck order, face down: A♠ to K♠, A♦ to K♦, K♣ to A♣, K♥ to A♥ (A♠ on top). A brand-new deck is already like this.</li>
+        <li>Tap <b>Start</b>. Take the top card, hold it face-up in the box with its corner at the top left, then put it on the <b>bottom</b> of the deck. It beeps when it has the card.</li>
+        <li>Keep going until all 52 are done. Stopping partway is fine: it saves each card and picks up where you left off.</li>
+      </ol>
+      <p class="hint">When you finish, the deck is back in new deck order. Go straight to shuffling with no second scan. Use the same lighting each time.</p>
       <div id="teach-status" class="status"></div>
       <div class="row">
         <button id="teach-start" class="primary">Start teaching</button>
@@ -39,7 +44,7 @@
 
     <section id="tab-deck" class="tab">
       <h2>Starting order</h2>
-      <p>Position 1 is the top card with the deck face down. To scan, take cards off the top one at a time, show each to the camera, then put it on the bottom of the deck. After 52 cards the deck is back in its starting order.</p>
+      <p>Already set if you just did step 1. Only change it if your deck starts in a different order. Position 1 is the top card with the deck face down. To scan, take cards off the top one at a time, show each to the camera, then put it on the bottom of the deck.</p>
       <div class="row">
         <button id="scan-start" class="primary">Scan with camera</button>
         <button id="use-ndo">Use new deck order</button>
@@ -56,6 +61,7 @@
 
     <section id="tab-shuffles" class="tab">
       <h2>Your shuffles</h2>
+      <p id="shuffle-note" class="status good" hidden>All 52 cards learned, and the starting order is set to new deck order. Shuffle and add each shuffle below.</p>
       <p>Add each shuffle in the order you do it. Change the details if you know them, for example if you split the deck unevenly or counted a cut exactly.</p>
       <div class="row add">
         <button data-add="riffle" class="primary">+ Riffle</button>
