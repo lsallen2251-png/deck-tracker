@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Deck Tracker</title>
+  <meta name="theme-color" content="#16264a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Deck Tracker">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Deck Tracker</h1>
+    <p class="sub">Works offline. Nothing leaves this device.</p>
+    <nav id="tabs">
+      <button data-tab="teach">1 · Teach</button>
+      <button data-tab="deck">2 · Starting order</button>
+      <button data-tab="shuffles">3 · Shuffles</button>
+      <button data-tab="results">4 · Where is each card?</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-teach" class="tab">
+      <h2>Teach the camera your deck</h2>
+      <p>Do this once per deck. The app asks for each card by name. Hold that card face-up inside the box on screen, filling it, with the corner index at the top left. It takes the picture by itself when the card is steady and beeps.</p>
+      <p class="hint">Tip: if your deck is in new deck order, just flip through it: the app asks for cards in that order (A♠ to K♠, A♦ to K♦, K♣ to A♣, K♥ to A♥). Use the same lighting you'll scan in.</p>
+      <div id="teach-status" class="status"></div>
+      <div class="row">
+        <button id="teach-start" class="primary">Start teaching</button>
+        <button id="teach-reset">Forget this deck</button>
+      </div>
+    </section>
+
+    <section id="tab-deck" class="tab">
+      <h2>Starting order</h2>
+      <p>Position 1 is the top card with the deck face down. To scan, take cards off the top one at a time, show each to the camera, then put it on the bottom of the deck. After 52 cards the deck is back in its starting order.</p>
+      <div class="row">
+        <button id="scan-start" class="primary">Scan with camera</button>
+        <button id="use-ndo">Use new deck order</button>
+        <button id="reverse">Reverse order</button>
+      </div>
+      <details>
+        <summary>Type or paste the order instead</summary>
+        <textarea id="order-text" rows="3" placeholder="AS 2S 3S … KH   (or A♠ 2♠ 3♠ …, 10 can be T)"></textarea>
+        <div class="row"><button id="order-apply">Use typed order</button></div>
+      </details>
+      <p id="deck-status" class="status"></p>
+      <div id="deck-chips" class="chips"></div>
+    </section>
+
+    <section id="tab-shuffles" class="tab">
+      <h2>Your shuffles</h2>
+      <p>Add each shuffle in the order you do it. Change the details if you know them, for example if you split the deck unevenly or counted a cut exactly.</p>
+      <div class="row add">
+        <button data-add="riffle" class="primary">+ Riffle</button>
+        <button data-add="overhand">+ Overhand</button>
+        <button data-add="cut">+ Cut</button>
+        <button data-add="faro">+ Perfect weave</button>
+      </div>
+      <ol id="step-list"></ol>
+      <p id="steps-empty" class="hint">No shuffles yet. The deck is exactly in its starting order.</p>
+      <div class="row"><button id="steps-clear">Clear all shuffles</button></div>
+    </section>
+
+    <section id="tab-results" class="tab">
+      <div id="summary" class="summary"></div>
+      <div class="lookup">
+        <label>Where is the <select id="lookup-card"></select>?</label>
+        <div id="lookup-out"></div>
+        <canvas id="lookup-chart" width="520" height="90"></canvas>
+      </div>
+      <div class="seg" role="tablist">
+        <button data-view="card" class="on">By card</button>
+        <button data-view="slot">By position</button>
+        <button data-view="heat">Heatmap</button>
+      </div>
+      <div id="view-card" class="view"></div>
+      <div id="view-slot" class="view" hidden></div>
+      <div id="view-heat" class="view" hidden>
+        <p class="hint">Each row is a card (in starting order, top to bottom). Each column is a position in the deck now (1 on the left). Darker means more likely.</p>
+        <div class="heat-wrap"><canvas id="heat"></canvas><div id="heat-tip" hidden></div></div>
+      </div>
+      <div class="verify">
+        <h3>Check it against the real deck</h3>
+        <p>Scan the deck as it is now, the same way as the starting order. The app shows how many cards landed inside their predicted range.</p>
+        <button id="verify-start">Scan the shuffled deck</button>
+        <div id="verify-out"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="scanner" class="overlay" hidden>
+    <div class="scanner-box">
+      <div class="scanner-head">
+        <strong id="scan-title"></strong>
+        <button id="scan-close">Cancel</button>
+      </div>
+      <div class="cam" id="cam">
+        <video id="video" playsinline muted autoplay></video>
+        <div id="guide"><span class="corner"></span></div>
+        <div id="cam-msg"></div>
+      </div>
+      <div id="scan-prompt" class="prompt"></div>
+      <div class="row">
+        <button id="scan-capture" class="primary" title="Shortcut: Space">Capture</button>
+        <button id="scan-undo">Undo last</button>
+        <label class="check"><input type="checkbox" id="scan-auto" checked> Auto-capture</label>
+        <select id="cam-select" title="Camera" hidden></select>
+      </div>
+      <div id="scan-chips" class="chips"></div>
+      <div class="row end">
+        <span id="scan-note" class="hint"></span>
+        <button id="scan-done" class="primary" disabled>Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="picker" class="overlay" hidden>
+    <div class="picker-box">
+      <p><strong>Which card is this really?</strong></p>
+      <div id="picker-grid"></div>
+      <div class="row end"><button id="picker-cancel">Cancel</button></div>
+    </div>
+  </div>
+
+  <script src="cards.js"></script>
+  <script src="engine.js"></script>
+  <script src="vision.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // Save the app on this phone so it opens with no Wi-Fi or service.
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  </script>
+</body>
+</html>
